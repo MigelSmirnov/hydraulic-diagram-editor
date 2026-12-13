@@ -83,3 +83,11 @@ python build_plan.py  plan.pfplan.json tmp/walls.json configs/apartment.json tmp
 - Конфиг `configs/apartment.json` написан под одну конкретную подложку: для другого
   плана `trace.patches`, окна и подписи помещений (`room_names`, либо номера в `room_labels`)
   нужно собрать заново.
+
+## Щит в один ряд
+
+`build_panel.py configs/panel.json tmp/out` рисует щит (вид спереди + таблица цепей) в PDF A4 и DXF.
+Состав щита описывается вручную в `configs/panel.json` по странице panel-board из PanelForge:
+аппараты по порядку, число модулей, номинал, к какому дифференциалу относится автомат.
+Скрипт только раскладывает аппараты в ряд и проверяет, что они помещаются; номиналы и
+сечения он не подбирает и не проверяет.
