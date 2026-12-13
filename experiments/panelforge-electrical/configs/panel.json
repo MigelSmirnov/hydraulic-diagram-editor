@@ -3,7 +3,7 @@
   "source": "PanelForge panel-board, 13.12.2026 (было два ряда по 12 модулей)",
   "row_modules": 18,
   "devices": [
-    {"tag": "IGA", "kind": "main", "modules": 3, "name": "Вводной автомат с защитой от перенапр.", "rating": "C40", "detail": "230 В"},
+    {"tag": "IGA", "kind": "main", "modules": 3, "name": "Вводной автомат с УЗИП", "rating": "C40", "detail": "230 В, УЗИП"},
     {"tag": "ID1", "kind": "rcd", "modules": 2, "name": "Дифференциал", "rating": "40 А / 30 мА", "detail": "тип AC"},
     {"tag": "C1", "kind": "mcb", "modules": 2, "group": "ID1", "name": "Освещение", "rating": "C10", "wire": "1,5", "feeds": "Свет L1–L10: 20 светильников, вентилятор"},
     {"tag": "C2", "kind": "mcb", "modules": 2, "group": "ID1", "name": "Розетки общего назначения", "rating": "C16", "wire": "2,5", "feeds": "26 розеток в комнатах, холодильник"},
