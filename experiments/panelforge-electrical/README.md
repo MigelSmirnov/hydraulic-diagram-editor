@@ -81,4 +81,5 @@ python build_plan.py  plan.pfplan.json tmp/walls.json configs/apartment.json tmp
   внутри группы, а не трасса кабеля.
 - DXF проверен только через `ezdxf` (аудит без ошибок), в AutoCAD и CADCraft не открывался.
 - Конфиг `configs/apartment.json` написан под одну конкретную подложку: для другого
-  плана `trace.patches`, окна и `room_labels` нужно собрать заново.
+  плана `trace.patches`, окна и подписи помещений (`room_names`, либо номера в `room_labels`)
+  нужно собрать заново.

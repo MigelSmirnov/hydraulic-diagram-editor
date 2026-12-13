@@ -146,6 +146,7 @@ for x0,y0,x1,y1 in W['windows']:
         else:MODEL.append(('line','WINDOWS',((ax+bx)/2,(ay+by)/2),((cx+dx)/2,(cy+dy)/2),18))
 for num,(x,y) in CFG.get('room_labels',{}).items():
     p=T(x*TPX,y*TPX);MODEL.append(('circle','ROOMS',p,130,False,13));MODEL.append(('text','ROOMS',p,150,str(num),'c'))
+for rn in CFG.get('room_names',[]):MODEL.append(('text','ROOMS',T(rn['at'][0]*TPX,rn['at'][1]*TPX),105,rn['text'],'c'))
 INSERTS=[]
 for o in placed:
     it=o['it'];INSERTS.append((it['type'],layer_of(it),o['pos'],o['rot']))
@@ -320,7 +321,11 @@ def pdf_prims(prims,tr,s):
         elif k=='circle':
             c.setFillColorRGB(1,1,1);path([tr(p) for p in arcpts(*pr[2],pr[3],0,360)],True,True,.13)
         elif k=='rect':(x,y),(w,h)=pr[2],pr[3];c.rect(x*mm,y*mm,w*mm,h*mm,stroke=0,fill=1)
-        elif k=='text':text(tr(pr[2]),pr[3]*s,pr[4],pr[5])
+        elif k=='text':
+            if ly=='ROOMS' and len(pr[4])>2:      # room name: white plate so links do not strike it through
+                q=tr(pr[2]);w=pdfmetrics.stringWidth(pr[4],'DV',pr[3]*s*mm/0.72)/mm+1;h=pr[3]*s*1.5
+                c.setFillColorRGB(1,1,1);c.rect((q[0]-w/2)*mm,(q[1]-h/2)*mm,w*mm,h*mm,stroke=0,fill=1);col(ly)
+            text(tr(pr[2]),pr[3]*s,pr[4],pr[5])
 def pdf_symbol(t,ly,pos,rot,s,o=lambda p:p):
     col(ly);tr=lambda x,y:o(xf(pos,rot,x*s,y*s));lw=.25
     for pr in SYM[t]:
