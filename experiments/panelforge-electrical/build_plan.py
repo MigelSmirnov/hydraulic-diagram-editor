@@ -156,25 +156,40 @@ for o in placed:
     if lab:
         lp=(o['pos'][0]+150,o['pos'][1]+120) if it['type'] in CEIL else xf(o['pos'],o['rot'],-150,300)
         MODEL.append(('text',layer_of(it),lp,100,lab,'c'))
-# links: MST inside each lighting group (skipped where the grouping is not resolved)
-nodes=collections.defaultdict(list)
+# links: shortest tree inside each lighting group, then manual edits from the config
+nodes=collections.defaultdict(dict);NODE={}
 for o in placed:
-    it=o['it'];c=o['pos'] if it['type'] in CEIL else xf(o['pos'],o['rot'],0,80)
-    if it['type']=='switch_double':
-        for v in (it.get('switchLines') or {}).values():
-            if v:nodes[v].append((c,False))
-    elif (it['type'] in CEIL or it['type']=='switch') and it.get('lineId'):nodes[it['lineId']].append((c,it['type'] in CEIL))
-SKIP_LINKS=set()
+    it=o['it'];light=it['type'] in CEIL;c=o['pos'] if light else xf(o['pos'],o['rot'],0,80)
+    if it['type']=='switch_double':lids=sorted({v for v in (it.get('switchLines') or {}).values() if v})
+    elif light or it['type']=='switch':lids=[it['lineId']] if it.get('lineId') else []
+    else:lids=None
+    NODE[it['id']]=dict(id=it['id'],pos=c,kind='s' if lids is None else ('l' if light else 'w'),lines=lids or [])
+    for v in lids or []:nodes[v][it['id']]=(c,light)
+LINKS=[]                                   # (line, id_a, id_b)
 for lid,ns in nodes.items():
-    if lid in SKIP_LINKS or len(ns)<2:continue
-    intree=[next(i for i,n in enumerate(ns) if n[1])];rest=[i for i in range(len(ns)) if i not in intree]
+    ids=list(ns)
+    if len(ids)<2 or not any(ns[i][1] for i in ids):continue
+    intree=[next(i for i in ids if ns[i][1])];rest=[i for i in ids if i not in intree]
     while rest:
         d,i,j=min((math.dist(ns[i][0],ns[j][0])+(0 if ns[i][1] else 1e5),i,j) for i in intree for j in rest)
-        a,b=ns[i][0],ns[j][0];mx,my=(a[0]+b[0])/2,(a[1]+b[1])/2;L=math.dist(a,b);h=.12*L
-        nx,ny=-(b[1]-a[1])/L,(b[0]-a[0])/L;pts=[]
-        for s in range(17):
-            t=s/16;pts.append((a[0]+(b[0]-a[0])*t+nx*h*4*t*(1-t),a[1]+(b[1]-a[1])*t+ny*h*4*t*(1-t)))
-        MODEL.append(('dash','LINK_'+lid,pts,13));intree.append(j);rest.remove(j)
+        LINKS.append((lid,i,j));intree.append(j);rest.remove(j)
+def full(pfx):
+    hits=[k for k in NODE if k.startswith(pfx)];assert len(hits)==1,f'link edit: id prefix {pfx} has {len(hits)} matches';return hits[0]
+LE=CFG.get('links',{})
+for pa,pb in LE.get('remove',[]):
+    ia,ib=full(pa),full(pb);n=len(LINKS);LINKS=[l for l in LINKS if {l[1],l[2]}!={ia,ib}]
+    assert len(LINKS)<n,f'link edit: no link {pa} - {pb} to remove'
+for pa,pb in LE.get('add',[]):
+    ia,ib=full(pa),full(pb);common=[v for v in NODE[ia]['lines'] if v in NODE[ib]['lines']]
+    assert common,f'link edit: {pa} and {pb} share no lighting group'
+    if not any({l[1],l[2]}=={ia,ib} for l in LINKS):LINKS.append((common[0],ia,ib))
+for lid,i,j in LINKS:
+    a,b=NODE[i]['pos'],NODE[j]['pos'];L=math.dist(a,b);h=.12*L;nx,ny=-(b[1]-a[1])/L,(b[0]-a[0])/L;pts=[]
+    for k in range(17):
+        t=k/16;pts.append((a[0]+(b[0]-a[0])*t+nx*h*4*t*(1-t),a[1]+(b[1]-a[1])*t+ny*h*4*t*(1-t)))
+    MODEL.append(('dash','LINK_'+lid,pts,13))
+json.dump({'nodes':[dict(n,pos=[round(v) for v in n['pos']]) for n in NODE.values()],'links':[list(l) for l in LINKS],
+ 'colors':{l['id']:l['color'] for l in plan['lines']}},open(OUT/'links.json','w'),ensure_ascii=False)
 # overall dimensions (from the traced wall model)
 xs=[p[0] for w in walls for p in w];ys=[p[1] for w in walls for p in w]
 x0,x1,y0=min(xs),max(xs),min(ys);ymain,ytop=min(ys),max(ys)
