@@ -183,6 +183,10 @@ for pa,pb in LE.get('add',[]):
     ia,ib=full(pa),full(pb);common=[v for v in NODE[ia]['lines'] if v in NODE[ib]['lines']]
     assert common,f'link edit: {pa} and {pb} share no lighting group'
     if not any({l[1],l[2]}=={ia,ib} for l in LINKS):LINKS.append((common[0],ia,ib))
+for pa,pb in LE.get('flip',[]):             # bend the arc to the other side = swap its ends
+    ia,ib=full(pa),full(pb);n=[k for k,l in enumerate(LINKS) if {l[1],l[2]}=={ia,ib}]
+    assert n,f'link edit: no link {pa} - {pb} to flip'
+    LINKS[n[0]]=(LINKS[n[0]][0],LINKS[n[0]][2],LINKS[n[0]][1])
 for lid,i,j in LINKS:
     a,b=NODE[i]['pos'],NODE[j]['pos'];L=math.dist(a,b);h=.12*L;nx,ny=-(b[1]-a[1])/L,(b[0]-a[0])/L;pts=[]
     for k in range(17):
