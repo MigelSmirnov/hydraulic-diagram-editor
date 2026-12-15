@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Правки плана</title>
+<meta name="claude:search" content="Инструмент для разметки правок планировки. Поверх плана квартиры со стенами и электрикой отмечают, какие стены и какие связи между выключателями и светильниками убрать или добавить, затем копируют список правок текстом. Редактор плана, разметка стен, floor plan markup.">
+<style>
+:root{--bg:#f6f5f2;--panel:#fff;--ink:#1d1d1b;--mute:#6b6a66;--line:#d9d6cf;--wall:#3a3a38;--wallfill:#d8d6d0;--del:#d92d20;--add:#12805c;--accent:#2b5fd9}
+@media (prefers-color-scheme:dark){:root{--bg:#171715;--panel:#22221f;--ink:#ecebe6;--mute:#a3a19a;--line:#3a3935;--wall:#d6d4cd;--wallfill:#4a4944;--del:#ff6b5e;--add:#3fcf9c;--accent:#8fb0ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,select,textarea{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:14px 16px 6px;max-width:1200px;margin:0 auto}
+h1{font-size:20px;margin:0 0 2px;font-weight:650}
+header p{margin:0;color:var(--mute)}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar>div{max-width:1200px;margin:0 auto;padding:8px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:none;padding:8px 12px;cursor:pointer;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#mDel[aria-pressed=true]{background:var(--del);color:#fff}
+#mAdd[aria-pressed=true]{background:var(--add);color:#fff}
+#mLink[aria-pressed=true]{background:var(--accent);color:#fff}
+#hint{flex-basis:100%;color:var(--mute);font-size:13px;margin:0}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:8px 12px;cursor:pointer}
+.btn:disabled{opacity:.45;cursor:default}
+label.opt{display:flex;gap:6px;align-items:center;color:var(--mute)}
+select{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:7px 8px}
+</style>
+<header>
+<h1>Правки плана</h1>
+<p>Отметьте, какие стены и связи «выключатель–светильник» убрать или добавить. Потом скопируйте список внизу и вставьте его в чат.</p>
+</header>
+<div class="bar"><div>
+<div class="seg" role="group" aria-label="Режим">
+<button id="mDel" aria-pressed="true">Удалить</button>
+<button id="mAdd" aria-pressed="false">Добавить стену</button>
+<button id="mLink" aria-pressed="false">Связи</button>
+<button id="mPan" aria-pressed="false">Двигать</button>
+</div>
+<label class="opt">Толщина <select id="thick"><option value="100">100 мм</option><option value="200">200 мм</option></select></label>
+<label class="opt"><input type="checkbox" id="free"> под углом</label>
+<button class="btn" id="undo" disabled>Отменить</button>
+<div class="seg" role="group" aria-label="Масштаб"><button id="zOut" aria-label="Мельче">−</button><button id="zIn" aria-label="Крупнее">+</button></div>
+<p id="hint"></p>
+</div></div>
+
+<style>
+main{max-width:1200px;margin:0 auto;padding:12px 16px 40px}
+#wrap{overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel);max-height:78vh}
+svg{display:block;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+svg.pan{touch-action:auto;cursor:grab}
+.wall{fill:var(--wallfill);stroke:var(--wall);stroke-width:18;fill-rule:evenodd}
+.win{fill:none;stroke:var(--accent);stroke-width:14}
+.room{fill:var(--mute);font-size:230px;text-anchor:middle;dominant-baseline:central}
+.roomc{fill:none;stroke:var(--mute);stroke-width:10}
+.del{fill:var(--del);fill-opacity:.22;stroke:var(--del);stroke-width:22;stroke-dasharray:70 50}
+.add{stroke:var(--add);stroke-opacity:.85;stroke-linecap:butt}
+.lk{fill:none;stroke-width:26;stroke-dasharray:90 60}
+.lk.gone{stroke:var(--del)!important;stroke-dasharray:none;stroke-width:34;stroke-opacity:.55}
+.lk.new{stroke:var(--add)!important;stroke-dasharray:none;stroke-width:38}
+.hit{fill:var(--accent);fill-opacity:.25}
+.tag{font-size:170px;font-weight:650;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:var(--panel);stroke-width:60}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--mute);font-size:13px;margin:8px 2px 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid currentColor;margin-right:5px;vertical-align:-1px}
+.legend i.sq{border-radius:2px}
+</style>
+<main>
+<div id="wrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div class="legend"><span><i></i>светильник (цвет группы)</span><span><i style="background:currentColor"></i>выключатель</span><span><i class="sq"></i>розетка / вывод</span><span>Электрика показана для ориентира и не меняется.</span></div>
+
+<style>
+h2{font-size:16px;margin:22px 0 8px}
+#list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#list li{display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 8px 6px 12px}
+#list b{min-width:2.2em}
+#list span{flex:1;font-variant-numeric:tabular-nums}
+#list button{border:0;background:none;cursor:pointer;color:var(--mute);padding:6px 8px;border-radius:6px}
+.empty{color:var(--mute)}
+textarea{width:100%;border:1px solid var(--line);border-radius:9px;background:var(--panel);padding:10px}
+#note{min-height:64px}
+#out{min-height:120px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#msg{color:var(--mute)}
+</style>
+<h2>Правки</h2>
+<ul id="list"></ul>
+<h2>Пояснение (необязательно)</h2>
+<textarea id="note" placeholder="Например: У2 — убрать только до дверного проёма; Д1 — стена до потолка, с дверью 800"></textarea>
+<h2>Текст для чата</h2>
+<textarea id="out" readonly></textarea>
+<div class="row"><button class="btn primary" id="copy">Скопировать</button><button class="btn" id="clear">Очистить всё</button><span id="msg" role="status"></span></div>
+</main>
+
+<script>
+const D=/*DATA*/;
+const NS='http://www.w3.org/2000/svg',svg=document.getElementById('svg'),PAD=350,[SW,SH]=D.size;
+const KEY='wall-edits-v1',$=id=>document.getElementById(id);
+svg.setAttribute('viewBox',`${-PAD} ${-PAD} ${SW+2*PAD} ${SH+2*PAD}`);
+const Y=y=>SH-y; // model Y is up, screen Y is down
+function el(n,a,p){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);(p||svg).appendChild(e);return e}
+// static plan
+el('path',{class:'wall',d:D.walls.map(w=>'M'+w.map(p=>p[0]+' '+Y(p[1])).join('L')+'Z').join('')});
+for(const [a,b] of D.windows)el('rect',{class:'win',x:Math.min(a[0],b[0]),y:Math.min(Y(a[1]),Y(b[1])),width:Math.abs(a[0]-b[0]),height:Math.abs(a[1]-b[1])});
+for(const [k,x,y] of D.rooms){if(k.length<3)el('circle',{class:'roomc',cx:x,cy:Y(y),r:190});const e=el('text',{class:'room',x,y:Y(y)});e.textContent=k;if(k.length>2)e.style.fontSize='170px'}
+const linkLayer=el('g',{});
+const N={};for(const [id,x,y,k,lines] of D.nodes){N[id]={id,x,y,k,lines};const col=lines.length===1?D.colors[lines[0]]:(lines.length?'var(--ink)':'var(--mute)');
+ if(k==='s')el('rect',{x:x-55,y:Y(y)-55,width:110,height:110,rx:14,fill:'none',stroke:'var(--mute)','stroke-width':22});
+ else el('circle',{cx:x,cy:Y(y),r:k==='l'?70:50,fill:k==='w'?col:'var(--panel)',stroke:col,'stroke-width':24})}
+function curve(a,b,n){const L=Math.hypot(b.x-a.x,b.y-a.y)||1,h=.12*L,nx=-(b.y-a.y)/L,ny=(b.x-a.x)/L,p=[];
+ for(let i=0;i<=n;i++){const s=i/n;p.push([a.x+(b.x-a.x)*s+nx*h*4*s*(1-s),a.y+(b.y-a.y)*s+ny*h*4*s*(1-s)])}return p}
+const pathOf=(a,b)=>'M'+curve(a,b,16).map(p=>p[0]+' '+Y(p[1])).join('L');
+const what=n=>(n.k==='l'?'свет':'выкл')+(n.lines.length?' '+n.lines.join('/'):'');
+const layer=el('g',{}),ghost=el('g',{});
+// state
+let marks=[],mode='del',zoom=1,drag=null,from=null;
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s){marks=s.marks||[];$('note').value=s.note||''}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({marks,note:$('note').value}))}catch(e){}};
+const snap=v=>Math.round(v/50)*50;
+function pt(ev){const r=svg.getBoundingClientRect(),s=(SW+2*PAD)/r.width;return [snap((ev.clientX-r.left)*s-PAD),snap(SH-((ev.clientY-r.top)*s-PAD))]}
+function names(){const c={del:0,add:0,ldel:0,ladd:0},p={del:'У',add:'Д',ldel:'С−',ladd:'С+'};return marks.map(m=>p[m.t]+(++c[m.t]))}
+const mid=(a,b)=>{const p=curve(a,b,2)[1];return [p[0],Y(p[1])]};
+function draw(g,m,name){
+ if(m.t==='ladd'){const a=N[m.a],b=N[m.b];if(!a||!b)return;el('path',{class:'lk new',d:pathOf(a,b)},g);if(name){const [x,y]=mid(a,b);el('text',{class:'tag',fill:'var(--add)',x,y:y-150},g).textContent=name}return}
+ if(m.t==='ldel'){const a=N[m.a],b=N[m.b];if(!a||!b)return;if(name){const [x,y]=mid(a,b);el('text',{class:'tag',fill:'var(--del)',x,y:y-150},g).textContent=name}return}
+ if(m.t==='del'){const x=Math.min(m.a[0],m.b[0]),y=Math.min(Y(m.a[1]),Y(m.b[1]));
+  el('rect',{class:'del',x,y,width:Math.abs(m.a[0]-m.b[0]),height:Math.abs(m.a[1]-m.b[1])},g);
+  if(name)el('text',{class:'tag',fill:'var(--del)',x:(m.a[0]+m.b[0])/2,y:(Y(m.a[1])+Y(m.b[1]))/2},g).textContent=name}
+ else{el('line',{class:'add',x1:m.a[0],y1:Y(m.a[1]),x2:m.b[0],y2:Y(m.b[1]),'stroke-width':Math.max(m.w,90)},g);
+  const len=Math.round(Math.hypot(m.a[0]-m.b[0],m.a[1]-m.b[1]));
+  el('text',{class:'tag',fill:'var(--add)',x:(m.a[0]+m.b[0])/2,y:(Y(m.a[1])+Y(m.b[1]))/2-190},g).textContent=(name?name+' · ':'')+len}}
+function text(){
+ if(!marks.length)return '';
+ const n=names(),L=['ПРАВКИ ПЛАНА v2 · мм, оси листа: X вправо, Y вверх · лист '+SW+'×'+SH];
+ marks.forEach((m,i)=>{
+  if(m.t==='ldel')L.push(`${n[i]} УБРАТЬ связь ${m.a} – ${m.b} (${what(N[m.a])} – ${what(N[m.b])})`);
+  else if(m.t==='ladd')L.push(`${n[i]} ДОБАВИТЬ связь ${m.a} – ${m.b} (${what(N[m.a])} – ${what(N[m.b])})`);
+  else if(m.t==='del')L.push(`${n[i]} УДАЛИТЬ область x ${Math.min(m.a[0],m.b[0])}..${Math.max(m.a[0],m.b[0])}, y ${Math.min(m.a[1],m.b[1])}..${Math.max(m.a[1],m.b[1])}`);
+  else L.push(`${n[i]} ДОБАВИТЬ стену (${m.a[0]}, ${m.a[1]}) → (${m.b[0]}, ${m.b[1]}), длина ${Math.round(Math.hypot(m.a[0]-m.b[0],m.a[1]-m.b[1]))}, толщина ${m.w}`)});
+ const note=$('note').value.trim();if(note)L.push('Пояснение: '+note);
+ return L.join('\n')}
+function render(){
+ marks=marks.filter(m=>!m.t.startsWith('l')||(N[m.a]&&N[m.b]));
+ layer.replaceChildren();linkLayer.replaceChildren();const n=names();
+ for(const [line,a,b] of D.links){const gone=marks.some(m=>m.t==='ldel'&&same(m,a,b));el('path',{class:'lk'+(gone?' gone':''),stroke:D.colors[line],d:pathOf(N[a],N[b])},linkLayer)}
+ marks.forEach((m,i)=>draw(layer,m,n[i]));
+ const ul=$('list');ul.replaceChildren();
+ if(!marks.length){const li=document.createElement('li');li.className='empty';li.textContent='Пока пусто — нарисуйте что-нибудь на плане.';ul.appendChild(li)}
+ marks.forEach((m,i)=>{const li=document.createElement('li'),b=document.createElement('b'),s=document.createElement('span'),x=document.createElement('button');
+  b.textContent=n[i];b.style.color=m.t==='del'?'var(--del)':'var(--add)';
+  s.textContent=m.t==='ldel'?`убрать связь: ${what(N[m.a])} – ${what(N[m.b])}`:m.t==='ladd'?`новая связь: ${what(N[m.a])} – ${what(N[m.b])}`:m.t==='del'?`удалить ${Math.abs(m.a[0]-m.b[0])} × ${Math.abs(m.a[1]-m.b[1])} мм`:`новая стена ${Math.round(Math.hypot(m.a[0]-m.b[0],m.a[1]-m.b[1]))} мм, толщина ${m.w}`;
+  x.textContent='✕';x.setAttribute('aria-label','Убрать правку '+n[i]);x.onclick=()=>{marks.splice(i,1);render()};
+  li.append(b,s,x);ul.appendChild(li)});
+ $('out').value=text();$('undo').disabled=!marks.length;save()}
+const same=(m,a,b)=>(m.a===a&&m.b===b)||(m.a===b&&m.b===a);
+const HINT={del:'Обведите прямоугольником стену или её часть, которую нужно убрать.',add:'Проведите линию новой стены.',link:'Нажмите на связь, чтобы убрать её (ещё раз — вернуть). Чтобы добавить, протяните от одного прибора к другому или нажмите их по очереди.',pan:'Прокручивайте план. Рисование выключено.'};
+function setMode(m){mode=m;from=null;ghost.replaceChildren();for(const [id,v] of [['mDel','del'],['mAdd','add'],['mLink','link'],['mPan','pan']])$(id).setAttribute('aria-pressed',v===m);svg.classList.toggle('pan',m==='pan');$('hint').textContent=HINT[m]}
+function raw(ev){const r=svg.getBoundingClientRect(),s=(SW+2*PAD)/r.width;return {x:(ev.clientX-r.left)*s-PAD,y:SH-((ev.clientY-r.top)*s-PAD)}}
+function nearNode(p,R){let best=null,bd=R;for(const id in N){const n=N[id];if(n.k==='s')continue;const d=Math.hypot(n.x-p.x,n.y-p.y);if(d<bd){bd=d;best=n}}return best}
+function nearLink(p,R){let best=null,bd=R;for(const [line,a,b] of D.links)for(const q of curve(N[a],N[b],24)){const d=Math.hypot(q[0]-p.x,q[1]-p.y);if(d<bd){bd=d;best=[a,b]}}
+ for(const m of marks)if(m.t==='ladd')for(const q of curve(N[m.a],N[m.b],24)){const d=Math.hypot(q[0]-p.x,q[1]-p.y);if(d<bd){bd=d;best=m}}return best}
+function addLink(a,b){if(a.id===b.id)return;
+ if(!a.lines.some(l=>b.lines.includes(l))){$('msg').textContent='Эти приборы в разных группах — связь не добавлена.';return}
+ if(a.k==='w'&&b.k==='w'){$('msg').textContent='Связь между двумя выключателями не добавляется.';return}
+ const i=marks.findIndex(m=>m.t==='ldel'&&same(m,a.id,b.id));if(i>=0){marks.splice(i,1);render();return}
+ if(D.links.some(l=>same({a:l[1],b:l[2]},a.id,b.id))||marks.some(m=>m.t==='ladd'&&same(m,a.id,b.id)))return;
+ $('msg').textContent='';marks.push({t:'ladd',a:a.id,b:b.id});render()}
+function ring(n){el('circle',{class:'hit',cx:n.x,cy:Y(n.y),r:170},ghost)}
+function linkDown(ev){const p=raw(ev),R=260*Math.max(1,1.6/zoom),n=nearNode(p,R);
+ if(n){if(from&&from.id!==n.id){addLink(from,n);from=null;ghost.replaceChildren();return}from=n;drag=[0,0];ghost.replaceChildren();ring(n);return}
+ from=null;ghost.replaceChildren();const l=nearLink(p,R);if(!l)return;
+ if(!Array.isArray(l)){marks.splice(marks.indexOf(l),1);render();return}
+ const i=marks.findIndex(m=>m.t==='ldel'&&same(m,l[0],l[1]));if(i>=0)marks.splice(i,1);else marks.push({t:'ldel',a:l[0],b:l[1]});render()}
+function linkMove(ev){if(!from)return;const p=raw(ev),n=nearNode(p,260);ghost.replaceChildren();ring(from);
+ el('line',{class:'lk new',x1:from.x,y1:Y(from.y),x2:n?n.x:p.x,y2:Y(n?n.y:p.y)},ghost);if(n&&n.id!==from.id)ring(n)}
+function linkUp(ev){drag=null;if(!from)return;const n=nearNode(raw(ev),260*Math.max(1,1.6/zoom));
+ if(n&&n.id!==from.id){addLink(from,n);from=null;ghost.replaceChildren()}else{ghost.replaceChildren();ring(from)}}
+$('mDel').onclick=()=>setMode('del');$('mAdd').onclick=()=>setMode('add');$('mPan').onclick=()=>setMode('pan');$('mLink').onclick=()=>setMode('link');
+function setZoom(z){zoom=Math.min(4,Math.max(1,z));svg.style.width=(zoom*100)+'%'}
+$('zIn').onclick=()=>setZoom(zoom*1.4);$('zOut').onclick=()=>setZoom(zoom/1.4);
+function cur(ev){let b=pt(ev);
+ if(mode==='add'&&!$('free').checked){const dx=Math.abs(b[0]-drag[0]),dy=Math.abs(b[1]-drag[1]);if(dx>=dy)b[1]=drag[1];else b[0]=drag[0]}
+ return mode==='del'?{t:'del',a:drag,b}:{t:'add',a:drag,b,w:+$('thick').value}}
+svg.addEventListener('pointerdown',ev=>{if(mode==='pan'||ev.button>0)return;ev.preventDefault();if(mode==='link'){try{svg.setPointerCapture(ev.pointerId)}catch(e){}linkDown(ev);return}drag=pt(ev);try{svg.setPointerCapture(ev.pointerId)}catch(e){}});
+svg.addEventListener('pointermove',ev=>{if(mode==='link'){if(drag)linkMove(ev);return}if(!drag)return;ghost.replaceChildren();draw(ghost,cur(ev),'')});
+function finish(ev,ok){if(mode==='link'){if(ok)linkUp(ev);else{drag=null}return}if(!drag)return;const m=cur(ev);drag=null;ghost.replaceChildren();
+ if(!ok)return;const dx=Math.abs(m.a[0]-m.b[0]),dy=Math.abs(m.a[1]-m.b[1]);
+ if(m.t==='del'?(dx<100||dy<50)&&(dx<50||dy<100):Math.hypot(dx,dy)<100)return;
+ marks.push(m);render()}
+svg.addEventListener('pointerup',ev=>finish(ev,true));svg.addEventListener('pointercancel',ev=>finish(ev,false));
+$('undo').onclick=()=>{marks.pop();render()};
+let armed=0;$('clear').onclick=()=>{if(!marks.length&&!$('note').value)return;
+ if(Date.now()-armed<4000){marks=[];$('note').value='';armed=0;$('clear').textContent='Очистить всё';render();return}
+ armed=Date.now();$('clear').textContent='Точно очистить?';setTimeout(()=>{$('clear').textContent='Очистить всё'},4000)};
+$('note').addEventListener('input',()=>{$('out').value=text();save()});
+$('copy').onclick=async()=>{const t=$('out').value,msg=$('msg');if(!t){msg.textContent='Сначала отметьте правки на плане.';return}
+ try{await navigator.clipboard.writeText(t);msg.textContent='Скопировано — вставьте в чат.'}
+ catch(e){$('out').focus();$('out').select();msg.textContent='Не получилось скопировать автоматически: текст выделен, скопируйте вручную.'}};
+setZoom(1);setMode('link');render();
+</script>
+</body>
+</html>
