@@ -10,7 +10,7 @@ from pathlib import Path
 import ezdxf
 from ezdxf.enums import TextEntityAlignment
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from symbols import CEIL, NAMES, SYM
+from symbols import CEIL, NAMES, SYM, block_name
 
 out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent / "assets" / "el_symbols.dxf"
 doc = ezdxf.new("R2010", setup=True); doc.header["$INSUNITS"] = 4
@@ -36,11 +36,11 @@ def emit(sp, p):
 
 msp = doc.modelspace()
 for i, (name, prims) in enumerate(SYM.items()):
-    blk = doc.blocks.new("EL_" + name.upper())
+    blk = doc.blocks.new(block_name(name))
     for p in prims: emit(blk, p)
     y = -i * 500
-    msp.add_blockref("EL_" + name.upper(), (0, y - (0 if name in CEIL else 100)), dxfattribs={"layer": "EL_SYMBOLS"})
-    msp.add_text(f"EL_{name.upper()} — {NAMES[name]}", height=110, dxfattribs={"layer": "EL_TEXT", "style": "CYR"}).set_placement((450, y), align=TextEntityAlignment.MIDDLE_LEFT)
+    msp.add_blockref(block_name(name), (0, y - (0 if name in CEIL else 100)), dxfattribs={"layer": "EL_SYMBOLS"})
+    msp.add_text(f"{block_name(name)} — {NAMES[name]}", height=110, dxfattribs={"layer": "EL_TEXT", "style": "CYR"}).set_placement((450, y), align=TextEntityAlignment.MIDDLE_LEFT)
 out.parent.mkdir(parents=True, exist_ok=True); doc.saveas(out)
 assert not ezdxf.readfile(out).audit().errors
 print(f"{len(SYM)} blocks -> {out.name}")

@@ -31,7 +31,7 @@ for pfx,sl in LC.get('switch_lines',{}).items():by_prefix(pfx)['switchLines']=sl
 ROOM=LC.get('rooms',{})
 LINES={l['id']:l for l in plan['lines']}
 import sys as _sys;_sys.path.insert(0,str(Path(__file__).resolve().parent))
-from symbols import CEIL,SYM,NAMES
+from symbols import CEIL,SYM,NAMES,block_name
 # ---------------------------------------------------------------- 1. alignment
 TOL=60.0
 def align(items,key,scale):
@@ -58,7 +58,8 @@ for g in blocks.values():                      # blocks stay rigid: restore the 
 moved=[(i['type'],round(math.hypot((i['u']-orig[i['id']][0])*IW,(i['v']-orig[i['id']][1])*IH))) for i in plan['items']]
 json.dump(doc_json,open(OUT/'plan-aligned.pfplan.json','w'),separators=(',',':'),ensure_ascii=False)
 # ---------------------------------------------------------------- 2. geometry helpers
-def T(x,y):return (IH-y,IW-x)                 # image mm -> sheet model mm (plan turned as in the app)
+ASIS=CFG.get('orientation','rotated')=='as_image'   # 'rotated': quarter turn, as PanelForge showed the first object
+def T(x,y):return (x,IH-y) if ASIS else (IH-y,IW-x)   # image mm -> sheet model mm
 walls=[[T(*p) for p in w['pts']] for w in W['walls']]
 edges=[(a,b) for w in walls for a,b in zip(w,w[1:]+w[:1])]
 def nearest(p):
@@ -73,9 +74,10 @@ def nearest(p):
 def layer_of(it):
     if it['type'] in CEIL or it['type']=='switch':return 'EL_'+(it.get('lineId') or 'NOLINE')
     if it['type']=='switch_double':return 'EL_SWITCH_MULTI'
-    return 'EL_APPLIANCES' if it['type'] in('washing_machine','refrigerator','air_conditioner') else 'EL_SOCKETS'
+    if it['type'] in('internet','tv','comms'):return 'EL_LOWCURRENT'
+    return 'EL_APPLIANCES' if it['type'] in('washing_machine','refrigerator','air_conditioner','panel') or it['type'].startswith('appliance:') else 'EL_SOCKETS'
 def hexrgb(h):return tuple(int(h[i:i+2],16) for i in (1,3,5))
-LAYERS={'WALLS':(20,20,20),'WINDOWS':(70,110,160),'ROOMS':(150,60,60),'DIMENSIONS':(60,60,60),'EL_SOCKETS':(15,110,125),'EL_APPLIANCES':(15,110,125),
+LAYERS={'WALLS':(20,20,20),'WINDOWS':(70,110,160),'ROOMS':(150,60,60),'DIMENSIONS':(60,60,60),'EL_SOCKETS':(15,110,125),'EL_APPLIANCES':(15,110,125),'EL_LOWCURRENT':(0,125,70),
  'EL_SWITCH_MULTI':(40,40,40),'EL_NOLINE':(120,120,120),'SHEET':(0,0,0)}
 for l in LINES.values():
     c=hexrgb(l['color']);LAYERS['EL_'+l['id']]=tuple(int(v*.82) for v in c);LAYERS['LINK_'+l['id']]=tuple(int(v*.82) for v in c)
@@ -179,6 +181,8 @@ x0,x1,y0=min(xs),max(xs),min(ys);ymain,ytop=min(ys),max(ys)
 DIMS=[((x0,y0),(x1,y0),-420,'h'),((x0,ymain),(x0,ytop),-420,'v')]
 # ---------------------------------------------------------------- 6. sheet (paper mm, A3 landscape)
 SC=50.0;OX,OY=38.0,112.0
+if CFG.get('center'):                       # centre the plan in the drawing area left of the legend
+    OX=20+(242-(max(xs)-min(xs))/SC)/2-min(xs)/SC;OY=5+(287-(max(ys)-min(ys))/SC)/2-min(ys)/SC
 def M2P(p):return (OX+p[0]/SC,OY+p[1]/SC)
 P=PAPER
 P.append(('poly','SHEET',[(20,5),(415,5),(415,292),(20,292)],True,None,50))
@@ -186,8 +190,11 @@ LX=262;P.append(('line','SHEET',(LX,5),(LX,292),25))
 P.append(('text','SHEET',(LX+5,283),4.2,'Условные обозначения','l'))
 cnt=collections.Counter(i['type'] for i in plan['items']);y=274
 LEG=[]
-for t in ['socket_single','socket_double','socket_triple','socket_quadruple','kitchen_socket','bathroom_socket','switch','switch_double','lighting_single','lighting_spot','exhaust_fan','washing_machine','refrigerator','air_conditioner']:
+APPL=sorted(t for t in cnt if t.startswith('appliance:'))
+for t in ['socket_single','socket_double','socket_triple','socket_quadruple','kitchen_socket','bathroom_socket','switch','switch_double','lighting_single','lighting_spot','exhaust_fan','washing_machine','refrigerator','air_conditioner','internet','tv','comms','panel']+APPL[:1]:
     if not cnt[t]:continue
+    if t in APPL:
+        LEG.append((t,(LX+12,y-1.2)));P.append(('text','SHEET',(LX+22,y),2.9,'Вывод под технику ('+', '.join(a.split(':')[1] for a in APPL)+')','l'));P.append(('text','SHEET',(410,y),2.9,f'{sum(cnt[a] for a in APPL)} шт.','r'));y-=8.4;continue
     LEG.append((t,(LX+12,y-(1.2 if t not in CEIL else -1.5))));P.append(('text','SHEET',(LX+22,y),2.9,NAMES[t],'l'));P.append(('text','SHEET',(410,y),2.9,f'{cnt[t]} шт.','r'));y-=8.4
 y-=1;P.append(('line','SHEET',(LX,y+3),(415,y+3),18));y-=4
 P.append(('text','SHEET',(LX+5,y),4.2,'Группы освещения','l'));y-=7.5
@@ -215,7 +222,7 @@ for n in NOTES:P.append(('text','SHEET',(LX+5,y),2.5,'· '+n if n[0].isupper() e
 P.append(('line','SHEET',(LX,30),(415,30),25));P.append(('line','SHEET',(350,5),(350,30),18));P.append(('line','SHEET',(350,17.5),(415,17.5),18))
 TT=CFG.get('title',['План расположения','электрооборудования'])
 P.append(('text','SHEET',(LX+5,21),4.6,TT[0],'l'));P.append(('text','SHEET',(LX+5,13.5),4.6,TT[-1] if len(TT)>1 else '','l'))
-P.append(('text','SHEET',(LX+5,7.5),2.4,'Источник: план PanelForge · черновик','l'))
+P.append(('text','SHEET',(LX+5,7.5),2.4,CFG.get('source','Источник: план PanelForge · черновик'),'l'))
 P.append(('text','SHEET',(354,22),3.6,'М 1:50   А3','l'));P.append(('text','SHEET',(354,9.5),3.6,DATE,'l'))
 # ---------------------------------------------------------------- 7. DXF backend
 dxf=ezdxf.new('R2010',setup=True);dxf.header['$INSUNITS']=4;dxf.header['$LTSCALE']=50
@@ -239,8 +246,8 @@ def emit(sp,prim,scale=1.0,pos=(0,0),rot=0.0,layer=None,block=False):
         sp.add_lwpolyline(prim[1],close=prim[2],dxfattribs={'layer':'0'})
         if prim[3]:sp.add_hatch(dxfattribs={'layer':'0'}).paths.add_polyline_path(prim[1],is_closed=True)
     elif k=='text':sp.add_text(prim[4],height=prim[3],dxfattribs={'layer':'0','style':'CYR'}).set_placement(prim[1:3],align=TextEntityAlignment.MIDDLE_CENTER)
-for t,prims in SYM.items():
-    b=dxf.blocks.new('EL_'+t.upper())
+for t in list(SYM)+APPL:
+    prims=SYM[t];b=dxf.blocks.new(block_name(t))
     for pr in prims:emit(b,pr)
 def dxf_prims(sp,prims):
     for pr in prims:
@@ -258,7 +265,7 @@ def dxf_prims(sp,prims):
             al={'c':TextEntityAlignment.MIDDLE_CENTER,'l':TextEntityAlignment.LEFT,'r':TextEntityAlignment.RIGHT}[pr[5]]
             sp.add_text(pr[4],height=pr[3],dxfattribs={'layer':ly,'style':'CYR'}).set_placement(pr[2],align=al)
 dxf_prims(msp,MODEL)
-for t,ly,pos,rot in INSERTS:msp.add_blockref('EL_'+t.upper(),pos,dxfattribs={'layer':ly,'rotation':rot})
+for t,ly,pos,rot in INSERTS:msp.add_blockref(block_name(t),pos,dxfattribs={'layer':ly,'rotation':rot})
 dxf.dimstyles.new('EL_50',dxfattribs={'dimtxt':125,'dimasz':100,'dimexo':75,'dimexe':75,'dimgap':40,'dimdec':0,'dimtad':1,'dimtxsty':'CYR'})
 for a,b,off,o in DIMS:
     base=((a[0]+b[0])/2,a[1]+off) if o=='h' else (a[0]+off,(a[1]+b[1])/2)
@@ -267,7 +274,7 @@ sheet=dxf.layouts.new('A3_1_50');sheet.page_setup(size=(420,297),margins=(0,0,0,
 vw,vh=238,200;vc=(22+vw/2,90+vh/2)
 sheet.add_viewport(center=vc,size=(vw,vh),view_center_point=((vc[0]-OX)*SC,(vc[1]-OY)*SC),view_height=vh*SC,status=2)
 dxf_prims(sheet,PAPER)
-for t,pos in LEG:sheet.add_blockref('EL_'+t.upper(),pos,dxfattribs={'layer':'EL_SOCKETS','xscale':1/SC,'yscale':1/SC})
+for t,pos in LEG:sheet.add_blockref(block_name(t),pos,dxfattribs={'layer':'EL_SOCKETS','xscale':1/SC,'yscale':1/SC})
 dxf.saveas(OUT/'electrical_plan_A3_1_50.dxf')
 chk=ezdxf.readfile(OUT/'electrical_plan_A3_1_50.dxf');assert len(chk.modelspace().query('INSERT'))==len(plan['items'])
 # ---------------------------------------------------------------- 8. PDF backend (vector, true 1:50)

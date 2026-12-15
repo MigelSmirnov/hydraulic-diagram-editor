@@ -15,11 +15,12 @@ links = json.load(open(sys.argv[2], encoding="utf8"))
 cfg = json.load(open(sys.argv[3], encoding="utf8"))
 IW, IH = walls["size"]
 TPX = cfg["mm_per_px"] / 4
-T = lambda x, y: [round(IH - y), round(IW - x)]          # image mm -> sheet mm, as in build_plan.py
+ASIS = cfg.get("orientation", "rotated") == "as_image"
+T = lambda x, y: [round(x), round(IH - y)] if ASIS else [round(IH - y), round(IW - x)]   # as in build_plan.py
 rooms = [[k] + T(v[0] * TPX, v[1] * TPX) for k, v in cfg.get("room_labels", {}).items()]
 rooms += [[r["text"]] + T(r["at"][0] * TPX, r["at"][1] * TPX) for r in cfg.get("room_names", [])]
 data = {
-    "size": [IH, IW],
+    "size": [IW, IH] if ASIS else [IH, IW],
     "walls": [[T(*p) for p in w["pts"]] for w in walls["walls"]],
     "windows": [[T(w[0], w[1]), T(w[2], w[3])] for w in walls["windows"]],
     "rooms": rooms,
